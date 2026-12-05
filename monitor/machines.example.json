@@ -1,0 +1,24 @@
+{
+  "pollSeconds": 60,
+  "machines": [
+    {
+      "id": "local",
+      "name": "This computer",
+      "desc": "CPU, hourly bars",
+      "runs": "runs",
+      "queues": {
+        "Queue 1": [
+          {"name": "btc_h1", "steps": 1000, "desc": "BTC · 1h"},
+          {"name": "eth_h1", "steps": 1000, "desc": "ETH · 1h"}
+        ]
+      }
+    },
+    {
+      "id": "gpu",
+      "name": "GPU box",
+      "desc": "reached over ssh",
+      "ssh": "gpu-box",
+      "remote": "cd ~/AlphaGPT && python3 monitor/collect_status.py --runs runs"
+    }
+  ]
+}

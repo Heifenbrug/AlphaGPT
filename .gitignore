@@ -56,3 +56,8 @@ htmlcov/
 # OS
 .DS_Store
 Thumbs.db
+
+# Training monitor (this fork): local config, samples and run folders
+monitor/machines.json
+monitor/samples.json
+runs/

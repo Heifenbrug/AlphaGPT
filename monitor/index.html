@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AlphaGPT training monitor</title>
+<style>
+  :root {
+    --bg-0: #1f1e1d; --bg-1: #262624; --bg-2: #30302e; --bg-3: #3a3936;
+    --line-1: #363532; --line-2: #4d4b46;
+    --fg-1: #f0eee6; --fg-2: #b0aea5; --fg-3: #87867f;
+    --accent: #8fb3dc; --good: #8fbf8a; --warn: #d9a95e; --bad: #d98e7e;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg-0: #f0eee6; --bg-1: #faf9f5; --bg-2: #f5f4ed; --bg-3: #e8e6dc;
+      --line-1: #e5e2d8; --line-2: #d1cec2;
+      --fg-1: #141413; --fg-2: #5e5d59; --fg-3: #87867f;
+      --accent: #3d6fa8; --good: #3f7f3a; --warn: #98650f; --bad: #a84a36;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg-0); color: var(--fg-1);
+         font: 13px/1.5 "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 24px 28px 48px; }
+  header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0; }
+  .sub { color: var(--fg-3); }
+  .sub a { color: var(--fg-2); cursor: pointer; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 18px 0 6px; }
+  .tile { background: var(--bg-1); border: 1px solid var(--line-1); border-radius: 8px; padding: 12px 14px; }
+  .tile .k { color: var(--fg-3); font-size: 12px; }
+  .tile .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px;
+             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .v small { font-size: 12px; font-weight: 400; color: var(--fg-2); margin-left: 4px; }
+  h2 { font-size: 14px; font-weight: 600; margin: 28px 0 8px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  h2 .d { color: var(--fg-3); font-weight: 400; font-size: 12px; }
+  h2 .err { color: var(--warn); font-weight: 400; font-size: 12px; }
+  .lane { background: var(--bg-1); border: 1px solid var(--line-1); border-radius: 8px; padding: 4px 14px 8px; margin-bottom: 10px; }
+  .lanehead { padding: 8px 0 4px; color: var(--fg-2); font-size: 12px; }
+  .lanehead b { color: var(--fg-1); font-weight: 600; font-size: 13px; }
+  .run { display: grid; grid-template-columns: 190px 1fr 92px 120px 150px 64px; gap: 14px; align-items: center;
+         padding: 7px 0; border-top: 1px solid var(--line-1); }
+  .lanehead + .run, .lane > .run:first-child { border-top: 0; }
+  .name { overflow: hidden; }
+  .name b { font-weight: 500; }
+  .name span { display: block; color: var(--fg-3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar { height: 8px; background: var(--bg-3); border-radius: 4px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+  .done .bar i { background: var(--good); } .stopped .bar i { background: var(--fg-3); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--fg-2); font-size: 12px; }
+  .num b { color: var(--fg-1); font-weight: 500; }
+  .faint { color: var(--fg-3); }
+  .spark { width: 100%; height: 26px; display: block; }
+  .sspark { width: 80px; height: 16px; display: block; margin: 3px 0 0 auto; }
+  .snote { font-size: 11px; color: var(--fg-3); }
+  .chip { font-size: 11px; text-align: center; border-radius: 10px; padding: 1px 0; border: 1px solid var(--line-2); color: var(--fg-3); }
+  .chip.running { color: var(--accent); border-color: var(--accent); }
+  .chip.done { color: var(--good); border-color: var(--good); }
+  .chip.stopped { color: var(--warn); border-color: var(--warn); }
+  .res { grid-column: 2 / 6; font-size: 12px; color: var(--fg-2); }
+  @media (max-width: 900px) {  /* narrow window: drop the best-score curve, keep the progress bar wide */
+    main { padding: 18px 16px 40px; }
+    .run { grid-template-columns: 140px minmax(120px, 1fr) 86px 104px 56px; gap: 12px; }
+    .run > div:nth-child(5) { display: none; }
+    .name span { white-space: normal; }
+    .res { grid-column: 2 / 5; }
+    .tiles { grid-template-columns: repeat(2, 1fr); }
+  }
+  .pos { color: var(--good); } .neg { color: var(--bad); }
+  table { width: 100%; border-collapse: collapse; background: var(--bg-1); border: 1px solid var(--line-1); border-radius: 8px; overflow: hidden; }
+  th, td { padding: 7px 10px; text-align: right; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--line-1); }
+  th { color: var(--fg-3); font-weight: 500; font-size: 12px; background: var(--bg-2); }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+  td.f { text-align: left; font: 11px ui-monospace, Consolas, monospace; color: var(--fg-3); max-width: 280px;
+         overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .note { color: var(--fg-3); font-size: 12px; margin-top: 8px; }
+  .empty { color: var(--fg-3); padding: 10px 0; }
+  #tip { position: fixed; pointer-events: none; background: var(--bg-2); color: var(--fg-1);
+         border: 1px solid var(--line-2); border-radius: 6px; padding: 6px 9px; font-size: 12px;
+         display: none; max-width: 420px; z-index: 9; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 data-t="title"></h1>
+    <span class="sub"><span data-t="subtitle"></span> · <span id="at">—</span> · <a id="lang"></a></span>
+  </header>
+  <div class="tiles">
+    <div class="tile"><div class="k" data-t="running"></div><div class="v" id="running">—</div></div>
+    <div class="tile"><div class="k" data-t="queued"></div><div class="v" id="queued">—</div></div>
+    <div class="tile"><div class="k" data-t="done"></div><div class="v" id="done">—</div></div>
+    <div class="tile"><div class="k" data-t="next"></div><div class="v" id="next">—</div></div>
+  </div>
+  <div id="machines"></div>
+  <h2 data-t="results"></h2>
+  <div id="results"></div>
+  <div class="note" data-t="note"></div>
+</main>
+<div id="tip"></div>
+<script>
+const TEXT = {
+  zh: {
+    title: "因子训练进度", subtitle: "每台机器定时收一次，页面每 30 秒刷新，时间为本机时间", other: "English",
+    running: "在跑", queued: "排队", done: "已完成", stopped: "已停", next: "下一个跑完",
+    results: "结果（留出期：训练时没见过的数据）", collectedAt: "收集于", firstPoll: "第一次收集中",
+    note: "“最优分”是训练时的打分，挑的公式越多它越高，不代表能赚钱。只看留出期扣掉真实成本以后的结果。",
+    ok: "收集正常", unreachable: "连不上", lastOk: t => `（上次成功 ${t}，下面是那时的数据）`,
+    noRuns: "没有训练", otherRuns: "不在队列里的训练", noResults: "还没有带留出期结果的训练。",
+    steps: "步", best: "最优分", sps: "秒/步", estimated: "（估）", measuring: "测速中",
+    left: d => `还要 ${d}`, about: t => `约 ${t}`, logAt: t => `日志 ${t}`, evaluatedAt: t => `评估于 ${t}`,
+    queueEta: t => `整条队列约 ${t} 跑完`, startedAt: s => `起初 ${s} 秒`,
+    now: "刚刚", minAgo: n => `${n} 分钟前`, hAgo: n => `${n} 小时前`,
+    min: n => `${n} 分钟`, h: n => `${n} 小时`, d: n => `${n} 天`,
+    heldOut: "留出期", realCost: "扣真实成本", sharpe: "夏普", noCost: "不扣成本", hold: "买入持有",
+    turnover: "换手", train: "训练期", run: "训练", machine: "机器", formula: "公式",
+    curveTip: "最优分的变化", locale: "zh-CN", colon: "：",
+  },
+  en: {
+    title: "Factor training progress", subtitle: "polled on every machine, page refreshes every 30 s, local time", other: "中文",
+    running: "Running", queued: "Queued", done: "Done", stopped: "Stopped", next: "Next to finish",
+    results: "Results (held-out: data the training never saw)", collectedAt: "collected", firstPoll: "first poll running",
+    note: "The best score is the training reward: the more formulas tried, the higher it gets, and it says nothing about profit. Judge a formula only by held-out results after real costs.",
+    ok: "collecting", unreachable: "unreachable", lastOk: t => ` (last good ${t}; the data below is from then)`,
+    noRuns: "no runs", otherRuns: "Runs not in a queue", noResults: "No run has held-out results yet.",
+    steps: "steps", best: "best", sps: "s/step", estimated: " (est.)", measuring: "measuring",
+    left: d => `${d} left`, about: t => `about ${t}`, logAt: t => `log ${t}`, evaluatedAt: t => `evaluated ${t}`,
+    queueEta: t => `queue done about ${t}`, startedAt: s => `was ${s} s`,
+    now: "just now", minAgo: n => `${n} min ago`, hAgo: n => `${n} h ago`,
+    min: n => `${n} min`, h: n => `${n} h`, d: n => `${n} days`,
+    heldOut: "Held-out", realCost: "real cost", sharpe: "Sharpe", noCost: "no cost", hold: "buy & hold",
+    turnover: "turnover", train: "Training period", run: "Run", machine: "Machine", formula: "Formula",
+    curveTip: "best score over the run", locale: "en-GB", colon: ": ",
+  },
+};
+const params = new URLSearchParams(location.search);
+let lang = params.get("lang") || localStorage.getItem("monitor-lang") || (navigator.language.startsWith("zh") ? "zh" : "en");
+let T = TEXT[lang] || TEXT.en;
+let data = null;
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = v => typeof v === "number" && isFinite(v);
+const fmtTime = t => t ? new Date(t * 1000).toLocaleString(T.locale, { month: lang === "zh" ? "numeric" : "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }) : "—";
+const ago = t => { if (!t) return "—"; const m = Math.round((data.now - t) / 60); return m < 1 ? T.now : m < 60 ? T.minAgo(m) : T.hAgo((m / 60).toFixed(1)); };
+const pct = (v, d = 2) => !num(v) ? "—" : `<span class="${v > 0 ? "pos" : v < 0 ? "neg" : ""}">${v > 0 ? "+" : ""}${v.toFixed(d)}%</span>`;
+const plain = v => num(v) ? String(Math.round(v * 1000) / 1000) : "—";
+const dur = s => s < 3600 ? T.min(Math.round(s / 60)) : s < 86400 * 2 ? T.h((s / 3600).toFixed(1)) : T.d((s / 86400).toFixed(1));
+
+function applyLang() {
+  document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  document.querySelectorAll("[data-t]").forEach(el => { el.textContent = T[el.dataset.t]; });
+  document.getElementById("lang").textContent = T.other;
+  document.title = T.title;
+}
+document.getElementById("lang").addEventListener("click", () => {
+  lang = lang === "zh" ? "en" : "zh"; T = TEXT[lang];
+  localStorage.setItem("monitor-lang", lang); applyLang(); if (data) render();
+});
+
+function spark(curve) {
+  const v = (curve || []).filter(num);
+  if (v.length < 2) return "";
+  const lo = Math.min(...v), hi = Math.max(...v), span = hi - lo || 1;
+  const pts = v.map((x, i) => `${(i / (v.length - 1) * 100).toFixed(1)},${(24 - (x - lo) / span * 20).toFixed(1)}`).join(" ");
+  return `<svg class="spark" viewBox="0 0 100 26" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function speedSpark(curve) {  // seconds per step over time; higher = slower
+  if (!curve || curve.length < 3) return "";
+  const v = curve.map(p => p[1]);
+  const hi = Math.max(...v), lo = Math.min(...v), span = hi - lo || 1;
+  const pts = v.map((s, i) => `${(i / (v.length - 1) * 100).toFixed(1)},${(2 + (hi - s) / span * 12).toFixed(1)}`).join(" ");
+  const first = v[0], last = v[v.length - 1];
+  const note = first > last * 1.3 || first * 1.3 < last ? T.startedAt(first < 10 ? first.toFixed(1) : first.toFixed(0)) : "";
+  return `<svg class="sspark" viewBox="0 0 100 16" preserveAspectRatio="none"><title>${T.sps}: ${v.map(s => s.toFixed(2)).join(" → ")}</title>` +
+    `<polyline points="${pts}" fill="none" stroke="var(--fg-3)" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>` +
+    (note ? `<div class="snote">${note}</div>` : "");
+}
+
+function runRow(x, i) {
+  const p = x.total ? Math.min(100, 100 * x.step / x.total) : 0;
+  let speed = "—", eta = "—";
+  if (x.status === "running") {
+    speed = (x.spp ? `${x.spp < 10 ? x.spp.toFixed(2) : x.spp.toFixed(0)} ${T.sps}${x.rough ? T.estimated : ""}` : T.measuring) + speedSpark(x.speedCurve);
+    eta = x.eta ? `${fmtTime(x.eta)}<br><span class="faint">${T.left(dur(x.eta - data.now))}</span>` : "—";
+  } else if (x.status === "queued") {
+    eta = x.eta ? T.about(fmtTime(x.eta)) : "—";
+  } else if (x.status === "stopped") {
+    eta = T.logAt(ago(x.updatedAt));
+  } else if (x.evaluation) {
+    eta = T.evaluatedAt(fmtTime(x.evaluation.at));
+  }
+  const best = num(x.best) ? ` · ${T.best} <b>${x.best.toFixed(3)}</b>` : "";
+  const total = x.total ? x.total.toLocaleString() : "?";
+  let html = `<div class="run ${x.status}" data-i="${i}">
+    <div class="name"><b>${esc(x.name)}</b><span title="${esc(x.desc)}">${esc(x.desc)}</span></div>
+    <div><div class="bar"><i style="width:${p.toFixed(1)}%"></i></div>
+      <div class="num" style="text-align:left;margin-top:3px">${x.step.toLocaleString()} / ${total} ${T.steps}${best}</div></div>
+    <div class="num">${speed}</div>
+    <div class="num">${eta}</div>
+    <div>${spark(x.curve)}</div>
+    <div class="chip ${x.status}">${T[x.status]}</div>`;
+  const h = x.evaluation && x.evaluation.heldOut;
+  if (h) {
+    html += `<div></div><div class="res">${T.heldOut}${T.colon}${T.realCost} ${pct(h.returnPct)} (${T.sharpe} ${plain(h.sharpe)}) · ${T.noCost} ${pct(h.noCostPct)} · ${T.hold} ${pct(h.holdPct)}${num(h.turnover) ? ` · ${T.turnover} ${plain(h.turnover)}` : ""}</div>`;
+  }
+  return html + "</div>";
+}
+
+let rowsByIndex = [];
+function render() {
+  const d = data;
+  rowsByIndex = [];
+  const rowHtml = x => { rowsByIndex.push(x); return runRow(x, rowsByIndex.length - 1); };
+  document.getElementById("at").textContent = `${T.collectedAt} ${d.polledAt ? fmtTime(d.polledAt) : "— (" + T.firstPoll + ")"}`;
+  for (const k of ["running", "queued", "done"]) document.getElementById(k).textContent = d.counts[k];
+  document.getElementById("next").innerHTML = d.next ? `${fmtTime(d.next.eta)}<small>${esc(d.next.name)}</small>` : "—";
+  document.getElementById("machines").innerHTML = d.machines.map(m => {
+    const status = m.ok ? `<span class="d">${esc(m.desc)}${m.desc ? " · " : ""}${T.ok}</span>` :
+      `<span class="d">${esc(m.desc)}</span><span class="err">${esc(m.error || T.unreachable)}${m.lastOk ? T.lastOk(ago(m.lastOk)) : ""}</span>`;
+    let body = m.queues.map(q => `<div class="lane"><div class="lanehead"><b>${esc(q.name)}</b>${q.eta ? " · " + T.queueEta(fmtTime(q.eta)) : ""}</div>${q.rows.map(rowHtml).join("")}</div>`).join("");
+    if (m.others.length) body += `<div class="lane">${m.queues.length ? `<div class="lanehead"><b>${T.otherRuns}</b></div>` : ""}${m.others.map(rowHtml).join("")}</div>`;
+    if (!body) body = `<div class="empty">${T.noRuns}</div>`;
+    return `<h2>${esc(m.name)}${status}</h2>${body}`;
+  }).join("");
+  document.getElementById("results").innerHTML = d.results.length ?
+    `<table><tr><th>${T.run}</th><th>${T.machine}</th><th>${T.heldOut} · ${T.realCost}</th><th>${T.sharpe}</th><th>${T.noCost}</th><th>${T.hold}</th><th>${T.train} · ${T.realCost}</th><th>${T.formula}</th></tr>` +
+    d.results.map(r => {
+      const h = r.evaluation.heldOut || {}, t = r.evaluation.trainingPeriod || {}, f = r.evaluation.formula || r.formula || "";
+      return `<tr><td>${esc(r.name)}</td><td>${esc(r.machine)}</td><td>${pct(h.returnPct)}</td><td>${plain(h.sharpe)}</td><td>${pct(h.noCostPct)}</td><td>${pct(h.holdPct)}</td><td>${pct(t.returnPct)}</td><td class="f" title="${esc(f)}">${esc(f) || "—"}</td></tr>`;
+    }).join("") + "</table>"
+    : `<div class="empty">${T.noResults}</div>`;
+}
+
+const tip = document.getElementById("tip");
+document.addEventListener("mousemove", e => {
+  const el = e.target.closest && e.target.closest(".run");
+  if (!el || !data || !e.target.closest(".spark")) { tip.style.display = "none"; return; }
+  const x = rowsByIndex[+el.dataset.i];
+  if (!x) return;
+  tip.innerHTML = `<b>${esc(x.name)}</b> ${T.curveTip}${num(x.best) ? ` · ${T.best} ${x.best.toFixed(3)}` : ""}${x.formula ? `<br><span class="faint">${esc(x.formula)}</span>` : ""}`;
+  tip.style.display = "block";
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px";
+  tip.style.top = (e.clientY + 14) + "px";
+});
+
+async function load() {
+  try { data = await (await fetch("/data.json", { cache: "no-store" })).json(); render(); }
+  catch (err) { document.getElementById("at").textContent = String(err); }
+}
+applyLang();
+load();
+setInterval(load, 30000);
+</script>
+</body>
+</html>
