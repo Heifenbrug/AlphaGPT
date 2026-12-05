@@ -7,7 +7,7 @@ AlphaGPT 仓库速读
 - model_core/：策略挖掘。把原始行情转成特征（factors），定义算子语言（ops），用 Transformer 生成“公式 token 序列”，再用回测评分训练。
 - strategy_manager/：实盘策略执行。周期性加载数据、生成信号、风控、下单与持仓管理。
 - execution/：交易执行层。封装 Solana RPC + Jupiter 聚合器的报价/下单/签名。
-- dashboard/：Streamlit 看板，展示持仓、市场快照与日志。
+- monitor/：训练监控页（本分叉新增，替代原来的 Streamlit 看板 dashboard/），显示各机器的训练进度和留出期结果。
 - paper/、lord/、times.py：研究材料或独立实验脚本（不直接参与主流程）。
 
 主流程（从数据到实盘）
@@ -15,7 +15,7 @@ AlphaGPT 仓库速读
 2) model_core 训练生成最优公式（best_meme_strategy.json）
 3) strategy_manager 读取公式，对 Top N 代币打分
 4) risk 过滤流动性等风险，execution 完成交易
-5) portfolio 持仓落地到本地 JSON，dashboard 展示
+5) portfolio 持仓落地到本地 JSON（本分叉删掉了原来展示它的 dashboard）
 
 核心思想
 - 不是直接预测价格，而是“生成公式→解释执行→回测评分→优化生成器”。
